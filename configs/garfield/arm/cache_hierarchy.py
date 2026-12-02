@@ -31,7 +31,14 @@ the Stride+SMS stack from the L1D class), a private L2 (with the BOP
 prefetcher from the L2 class), and an MMU/page-table-walker cache, all
 behind a per-core L2 crossbar. Prefetching is controlled by the three
 constructor flags (enable_fdp / enable_l1d_prefetch / enable_l2_prefetch).
+
+With enable_l3, the L2s share an L3 (the L3 class) through a coherent
+crossbar in front of the memory bus; without it, they connect to the
+memory bus directly. l3_size and l3_assoc override the size and the
+associativity of the L3 class.
 """
+
+from typing import Optional
 
 from m5.objects import (
     FetchDirectedPrefetcher,
@@ -60,6 +67,9 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         enable_fdp: bool = True,
         enable_l1d_prefetch: bool = True,
         enable_l2_prefetch: bool = True,
+        enable_l3: bool = False,
+        l3_size: Optional[str] = None,
+        l3_assoc: Optional[int] = None,
     ) -> None:
         # Sizes here are unused (incorporate_cache builds the real caches
         # from the neoverse_v2 classes); passed for documentation only.
@@ -67,6 +77,9 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         self._enable_fdp = enable_fdp
         self._enable_l1d_prefetch = enable_l1d_prefetch
         self._enable_l2_prefetch = enable_l2_prefetch
+        self._enable_l3 = enable_l3
+        self._l3_size = l3_size
+        self._l3_assoc = l3_assoc
 
     def incorporate_cache(self, board: AbstractBoard) -> None:
         num_cores = board.get_processor().get_num_cores()
@@ -81,6 +94,20 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         self.l2caches = [neoverse_v2.L2() for _ in range(num_cores)]
         self.mmucaches = [MMUCache(size="8KiB") for _ in range(num_cores)]
         self.mmubuses = [L2XBar(width=64) for _ in range(num_cores)]
+
+        # The level below the L2s: the shared L3, or the memory bus.
+        if self._enable_l3:
+            self.l3bus = L2XBar()
+            self.l3cache = neoverse_v2.L3()
+            if self._l3_size is not None:
+                self.l3cache.size = self._l3_size
+            if self._l3_assoc is not None:
+                self.l3cache.assoc = self._l3_assoc
+            self.l3bus.mem_side_ports = self.l3cache.cpu_side
+            self.l3cache.mem_side = self.membus.cpu_side_ports
+            below_l2 = self.l3bus
+        else:
+            below_l2 = self.membus
 
         for i in range(num_cores):
             cpu = board.get_processor().get_cores()[i].core
@@ -123,7 +150,7 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
             self.mmubuses[i].mem_side_ports = self.mmucaches[i].cpu_side
 
             self.l2buses[i].mem_side_ports = self.l2caches[i].cpu_side
-            self.membus.cpu_side_ports = self.l2caches[i].mem_side
+            below_l2.cpu_side_ports = self.l2caches[i].mem_side
 
             cpu.connect_walker_ports(
                 self.mmubuses[i].cpu_side_ports,

@@ -33,6 +33,7 @@
 # Local changes vs upstream:
 #   - L1 caches use LRU replacement (was RRIP).
 #   - BOP prefetcher moved from L1D to L2.
+#   - Optional shared L3 (the L3 class below; off unless --enable-l3).
 # -----------------------------------------------------------------------
 
 from m5.objects import *
@@ -430,3 +431,28 @@ class L2(Cache):
     replacement_policy = RRIPRP()
     # BOP prefetcher (moved here from L1D)
     prefetcher = BOPPrefetcher()
+
+
+# L3 Cache: the system level cache in the CMN-700 mesh, shared by all
+# cores. It is not part of the Neoverse V2 core, so its parameters come
+# from Graviton 4 (https://chipsandcheese.com/p/arms-neoverse-v2-in-awss-
+# graviton-4): 36 MB shared, and an L3 hit costs 68 cycles of load-to-use
+# latency against 11 for an L2 hit. The latencies below put an L2 miss
+# that hits in the L3 at about those 57 extra cycles. The associativity
+# is not published: 18 ways make 36 MiB a power-of-two number of sets.
+# The L3 is non-inclusive non-exclusive (NINE): it is filled on misses,
+# and its evictions do not invalidate the L2s.
+class L3(Cache):
+    tag_latency = 32
+    data_latency = 32
+    response_latency = 32
+    mshrs = 128
+    tgts_per_mshr = 8
+    size = "36MiB"
+    assoc = 18
+    write_buffers = 32
+    # NINE: gem5 enforces no inclusion, so "mostly_incl" (fill on every
+    # miss, keep lines the L2s hit on) is non-inclusive non-exclusive.
+    clusivity = "mostly_incl"
+    tags = BaseSetAssoc()
+    replacement_policy = RRIPRP()

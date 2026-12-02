@@ -33,6 +33,8 @@ than the run mode lives here so the drivers cannot drift apart:
 
   * the DRAM model presets (``MEM_FACTORIES``) and ``--clk-freq`` /
     ``--mem-type`` / ``--mem-size``,
+  * the optional shared L3 (``--enable-l3`` / ``--l3-size`` /
+    ``--l3-assoc``),
   * the front-end / prefetcher ablation switches (``--disable-fdp``,
     ``--disable-l1d-prefetch``, ``--disable-l2-prefetch``),
   * ``--progress-interval``,
@@ -61,6 +63,8 @@ from gem5.components.memory.single_channel import (
     DIMM_DDR5_8400,
     SingleChannelDDR4_2400,
 )
+
+from . import neoverse_v2
 
 MEM_FACTORIES = {
     "DDR4_2400": SingleChannelDDR4_2400,
@@ -106,6 +110,28 @@ def add_common_args(
         type=str,
         default="0Hz",
         help="CPU progress-heartbeat frequency (e.g. 1kHz); 0Hz disables.",
+    )
+    machine.add_argument(
+        "--enable-l3",
+        action="store_true",
+        help="Add a shared L3 below the private L2s (the L3 class in "
+        "neoverse_v2.py, sized after Graviton 4).",
+    )
+    machine.add_argument(
+        "--l3-size",
+        type=str,
+        default=None,
+        help="L3 capacity, overriding the L3 class (36MiB); only with "
+        "--enable-l3. size / (64 B x ways) must be a power of two, so "
+        "with the default 18 ways use 9, 18, 36 or 72MiB, or also set "
+        "--l3-assoc (e.g. 32MiB with 16).",
+    )
+    machine.add_argument(
+        "--l3-assoc",
+        type=int,
+        default=None,
+        help="L3 associativity, overriding the L3 class (18); only with "
+        "--enable-l3.",
     )
 
     prefetch = parser.add_argument_group("prefetcher / front-end ablation")
@@ -343,6 +369,9 @@ def cache_kwargs(args):
         "enable_fdp": not args.disable_fdp,
         "enable_l1d_prefetch": not args.disable_l1d_prefetch,
         "enable_l2_prefetch": not args.disable_l2_prefetch,
+        "enable_l3": args.enable_l3,
+        "l3_size": args.l3_size,
+        "l3_assoc": args.l3_assoc,
     }
 
 
@@ -459,10 +488,18 @@ def _vp_banner(args):
     return f"{args.use_vp} ({scope}) confThreshold={args.vp_conf_threshold}"
 
 
+def _l3_banner(args):
+    if not args.enable_l3:
+        return "no L3"
+    size = args.l3_size or f"{neoverse_v2.L3.size.value // 2**20}MiB"
+    assoc = args.l3_assoc or neoverse_v2.L3.assoc
+    return f"L3 {size} {assoc}-way shared"
+
+
 def describe(args):
     """The machine banner lines implied by the shared knobs."""
     return [
-        f"  caches   : L1I/L1D 64KiB, L2 2MiB | "
+        f"  caches   : L1I/L1D 64KiB, L2 2MiB, {_l3_banner(args)} | "
         f"FDP={'off' if args.disable_fdp else 'on'}, "
         f"L1Dpf={'off' if args.disable_l1d_prefetch else 'on'}, "
         f"L2pf={'off' if args.disable_l2_prefetch else 'on'}",
