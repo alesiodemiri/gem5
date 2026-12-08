@@ -379,6 +379,61 @@ class SignaturePathPrefetcherV2(SignaturePathPrefetcher):
     )
 
 
+class SignaturePathPPFPrefetcher(SignaturePathPrefetcherV2):
+    # Paper: Bhatia et al., Perceptron-Based Prefetch Filtering, ISCA 2019.
+    # Defaults: the authors' code for the 3rd Data Prefetching
+    # Championship (prefetcher/ppf_dev in CMU-SAFARI/Pythia).
+    type = "SignaturePathPPFPrefetcher"
+    cxx_class = "gem5::prefetch::SignaturePathPPF"
+    cxx_header = "mem/cache/prefetch/signature_path_ppf.hh"
+
+    # The filter learns from demands that hit the prefetched blocks, so
+    # hits must be observed.
+    prefetch_on_access = True
+    on_inst = False
+    on_write = False
+
+    perceptron_threshold_high = Param.Int(
+        -5, "Perceptron sum at or above which a prefetch fills this cache"
+    )
+    perceptron_threshold_low = Param.Int(
+        -15,
+        "Perceptron sum below which a candidate is dropped; between the "
+        "two thresholds it fills the next level, with next_level_fills",
+    )
+    training_threshold_positive = Param.Int(
+        90, "Correct predictions with a sum at or above this are not trained"
+    )
+    training_threshold_negative = Param.Int(
+        -80, "Correct predictions with a sum at or below this are not trained"
+    )
+    weight_bits = Param.Unsigned(5, "Bits of each perceptron weight")
+    prefetch_table_index_bits = Param.Unsigned(
+        10, "Index bits of the Prefetch Table (issued prefetches)"
+    )
+    prefetch_table_tag_bits = Param.Unsigned(
+        6, "Tag bits of the Prefetch Table"
+    )
+    reject_table_index_bits = Param.Unsigned(
+        10, "Index bits of the Reject Table (refused candidates)"
+    )
+    reject_table_tag_bits = Param.Unsigned(8, "Tag bits of the Reject Table")
+    issue_budget = Param.Unsigned(
+        16,
+        "Prefetches one access may issue, divided by the number of distinct "
+        "recent pages (the L2 prefetch queue size of the authors' setup)",
+    )
+    recent_pages = Param.Unsigned(
+        6, "Recent accesses whose pages share out the issue budget"
+    )
+    max_candidates = Param.Unsigned(
+        100, "Most candidates one access may accept over all depths"
+    )
+    accuracy_counter_bits = Param.Unsigned(
+        10, "Bits of the issued and useful counters of the global accuracy"
+    )
+
+
 class AccessMapPatternMatching(ClockedObject):
     type = "AccessMapPatternMatching"
     cxx_class = "gem5::prefetch::AccessMapPatternMatching"
