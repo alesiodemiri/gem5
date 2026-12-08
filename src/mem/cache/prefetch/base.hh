@@ -408,6 +408,17 @@ class Base : public ClockedObject
 
     virtual PacketPtr getPacket() = 0;
 
+    /**
+     * Whether prefetches made with this requestor ID are meant for the
+     * next cache level only: the cache sends them on but does not keep
+     * the line.
+     */
+    virtual bool
+    fillsNextLevelOnly(RequestorID requestor) const
+    {
+        return false;
+    }
+
     virtual Tick nextPrefetchReadyTime() const = 0;
 
     virtual void

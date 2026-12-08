@@ -983,8 +983,11 @@ BaseCache::getNextQueueEntry()
 
                 // allocate an MSHR and return it, note
                 // that we send the packet straight away, so do not
-                // schedule the send
-                return allocateMissBuffer(pkt, curTick(), false);
+                // schedule the send. A prefetch for the next level only
+                // passes through this cache without allocating.
+                return allocateMissBuffer(
+                    pkt, curTick(), false,
+                    !prefetcher->fillsNextLevelOnly(pkt->req->requestorId()));
             }
         }
     }

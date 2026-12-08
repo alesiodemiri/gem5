@@ -939,7 +939,12 @@ Cache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt, CacheBlk *blk)
         }
     }
 
-    if (blk && !from_core && from_pref) {
+    // A prefetch that does not allocate here (one for the next level
+    // only) fills the temporary block, which must not count as a
+    // prefetched line of this cache. The MSHR's own allocOnFill cannot
+    // tell: extracting the targets above has already cleared it.
+    const bool kept_pref = from_pref && blk != tempBlock;
+    if (blk && !from_core && kept_pref) {
         blk->setPrefetched();
     }
 

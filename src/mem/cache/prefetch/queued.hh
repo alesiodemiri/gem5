@@ -167,6 +167,11 @@ class Queued : public Base
     /** Filter prefetches if already queued */
     const bool queueFilter;
 
+    /** Issue next-level prefetches (see calculatePrefetchByLevel) */
+    const bool nextLevelFills;
+    /** Requestor ID of the next-level prefetches */
+    const RequestorID nextLevelRequestorId;
+
     /** Snoop the cache before generating prefetch (cheating basically) */
     const bool cacheSnoop;
 
@@ -187,6 +192,7 @@ class Queued : public Base
         statistics::Scalar pfRemovedFull;
         statistics::Scalar pfSpanPage;
         statistics::Scalar pfUsefulSpanPage;
+        statistics::Scalar pfIssuedNextLevel;
     } statsQueued;
   public:
     using AddrPriority = std::pair<Addr, int32_t>;
@@ -199,10 +205,34 @@ class Queued : public Base
 
     void insert(const PacketPtr &pkt, PrefetchInfo &new_pfi, int32_t priority,
                 const CacheAccessor &cache);
+    /** Insert with the requestor ID the prefetch is issued under */
+    void insert(const PacketPtr &pkt, PrefetchInfo &new_pfi, int32_t priority,
+                const CacheAccessor &cache, RequestorID requestor);
 
     virtual void calculatePrefetch(const PrefetchInfo &pfi,
                                    std::vector<AddrPriority> &addresses,
                                    const CacheAccessor &cache) = 0;
+
+    /**
+     * Like calculatePrefetch, but a prefetcher may also return prefetches
+     * that should fill only the next cache level. Those are issued under
+     * a requestor ID of their own, and only if next_level_fills is set;
+     * otherwise the list is ignored. By default there are none.
+     */
+    virtual void
+    calculatePrefetchByLevel(const PrefetchInfo &pfi,
+                             std::vector<AddrPriority> &addresses,
+                             std::vector<AddrPriority> &next_level_addresses,
+                             const CacheAccessor &cache)
+    {
+        calculatePrefetch(pfi, addresses, cache);
+    }
+
+    bool
+    fillsNextLevelOnly(RequestorID requestor) const override
+    {
+        return nextLevelFills && requestor == nextLevelRequestorId;
+    }
     PacketPtr getPacket() override;
 
     Tick nextPrefetchReadyTime() const override

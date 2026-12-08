@@ -98,13 +98,21 @@ Queued::DeferredPacket::finish(const Fault &fault,
 }
 
 Queued::Queued(const QueuedPrefetcherParams &p)
-    : Base(p), queueSize(p.queue_size),
+    : Base(p),
+      queueSize(p.queue_size),
       missingTranslationQueueSize(
-        p.max_prefetch_requests_with_pending_translation),
-      latency(p.latency), queueSquash(p.queue_squash),
-      queueFilter(p.queue_filter), cacheSnoop(p.cache_snoop),
+          p.max_prefetch_requests_with_pending_translation),
+      latency(p.latency),
+      queueSquash(p.queue_squash),
+      queueFilter(p.queue_filter),
+      nextLevelFills(p.next_level_fills),
+      nextLevelRequestorId(p.next_level_fills
+                               ? p.sys->getRequestorId(this, "nextLevel")
+                               : RequestorID(Request::invldRequestorId)),
+      cacheSnoop(p.cache_snoop),
       tagPrefetch(p.tag_prefetch),
-      throttleControlPct(p.throttle_control_percentage), statsQueued(this)
+      throttleControlPct(p.throttle_control_percentage),
+      statsQueued(this)
 {
 }
 
@@ -205,14 +213,26 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
 
     // Calculate prefetches given this access
     std::vector<AddrPriority> addresses;
-    calculatePrefetch(pfi, addresses, cache);
+    std::vector<AddrPriority> next_level_addresses;
+    calculatePrefetchByLevel(pfi, addresses, next_level_addresses, cache);
+    if (!nextLevelFills) {
+        next_level_addresses.clear();
+    }
 
     // Get the maximu number of prefetches that we are allowed to generate
-    size_t max_pfs = getMaxPermittedPrefetches(addresses.size());
+    size_t max_pfs = getMaxPermittedPrefetches(addresses.size() +
+                                               next_level_addresses.size());
 
-    // Queue up generated prefetches
+    // Queue up generated prefetches, those for this cache first
+    std::vector<std::pair<AddrPriority, RequestorID>> candidates;
+    for (const AddrPriority &addr_prio : addresses) {
+        candidates.emplace_back(addr_prio, requestorId);
+    }
+    for (const AddrPriority &addr_prio : next_level_addresses) {
+        candidates.emplace_back(addr_prio, nextLevelRequestorId);
+    }
     size_t num_pfs = 0;
-    for (AddrPriority& addr_prio : addresses) {
+    for (auto &[addr_prio, requestor] : candidates) {
 
         // Block align prefetch address
         addr_prio.first = blockAddress(addr_prio.first);
@@ -232,7 +252,7 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
             DPRINTF(HWPrefetch, "Found a pf candidate addr: %#x, "
                     "inserting into prefetch queue.\n", new_pfi.getAddr());
             // Create and insert the request
-            insert(pkt, new_pfi, addr_prio.second, cache);
+            insert(pkt, new_pfi, addr_prio.second, cache, requestor);
             num_pfs += 1;
             if (num_pfs == max_pfs) {
                 break;
@@ -264,6 +284,9 @@ Queued::getPacket()
 
     prefetchStats.pfIssued++;
     issuedPrefetches += 1;
+    if (fillsNextLevelOnly(pkt->req->requestorId())) {
+        statsQueued.pfIssuedNextLevel++;
+    }
     assert(pkt != nullptr);
     DPRINTF(HWPrefetch, "Generating prefetch for %#x.\n", pkt->getAddr());
 
@@ -273,21 +296,24 @@ Queued::getPacket()
 
 Queued::QueuedStats::QueuedStats(statistics::Group *parent)
     : statistics::Group(parent),
-    ADD_STAT(pfIdentified, statistics::units::Count::get(),
-             "number of prefetch candidates identified"),
-    ADD_STAT(pfBufferHit, statistics::units::Count::get(),
-             "number of redundant prefetches already in prefetch queue"),
-    ADD_STAT(pfInCache, statistics::units::Count::get(),
-             "number of redundant prefetches already in cache/mshr dropped"),
-    ADD_STAT(pfRemovedDemand, statistics::units::Count::get(),
-             "number of prefetches dropped due to a demand for the same "
-             "address"),
-    ADD_STAT(pfRemovedFull, statistics::units::Count::get(),
-             "number of prefetches dropped due to prefetch queue size"),
-    ADD_STAT(pfSpanPage, statistics::units::Count::get(),
-             "number of prefetches that crossed the page"),
-    ADD_STAT(pfUsefulSpanPage, statistics::units::Count::get(),
-             "number of prefetches that is useful and crossed the page")
+      ADD_STAT(pfIdentified, statistics::units::Count::get(),
+               "number of prefetch candidates identified"),
+      ADD_STAT(pfBufferHit, statistics::units::Count::get(),
+               "number of redundant prefetches already in prefetch queue"),
+      ADD_STAT(pfInCache, statistics::units::Count::get(),
+               "number of redundant prefetches already in cache/mshr dropped"),
+      ADD_STAT(pfRemovedDemand, statistics::units::Count::get(),
+               "number of prefetches dropped due to a demand for the same "
+               "address"),
+      ADD_STAT(pfRemovedFull, statistics::units::Count::get(),
+               "number of prefetches dropped due to prefetch queue size"),
+      ADD_STAT(pfSpanPage, statistics::units::Count::get(),
+               "number of prefetches that crossed the page"),
+      ADD_STAT(pfUsefulSpanPage, statistics::units::Count::get(),
+               "number of prefetches that is useful and crossed the page"),
+      ADD_STAT(pfIssuedNextLevel, statistics::units::Count::get(),
+               "prefetches issued to fill only the next cache level (part of "
+               "pfIssued)")
 {
 }
 
@@ -396,6 +422,13 @@ void
 Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
                int32_t priority, const CacheAccessor &cache)
 {
+    insert(pkt, new_pfi, priority, cache, requestorId);
+}
+
+void
+Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi, int32_t priority,
+               const CacheAccessor &cache, RequestorID requestor)
+{
     if (queueFilter) {
         if (alreadyInQueue(pfq, new_pfi, priority)) {
             return;
@@ -475,8 +508,7 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
     DeferredPacket dpp(this, new_pfi, 0, priority, cache);
     if (has_target_pa) {
         Tick pf_time = curTick() + clockPeriod() * latency;
-        dpp.createPkt(target_paddr, blkSize, requestorId, tagPrefetch,
-                      pf_time);
+        dpp.createPkt(target_paddr, blkSize, requestor, tagPrefetch, pf_time);
         DPRINTF(HWPrefetch, "Prefetch queued. "
                 "addr:%#x priority: %3d tick:%lld.\n",
                 new_pfi.getAddr(), priority, pf_time);

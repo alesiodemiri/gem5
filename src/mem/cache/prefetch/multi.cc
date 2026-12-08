@@ -98,6 +98,17 @@ Multi::prefetchUnused()
     }
 }
 
+bool
+Multi::fillsNextLevelOnly(RequestorID requestor) const
+{
+    for (auto pf : prefetchers) {
+        if (pf->fillsNextLevelOnly(requestor)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void
 Multi::incrDemandMhsrMisses()
 {

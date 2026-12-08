@@ -144,6 +144,13 @@ class QueuedPrefetcher(BasePrefetcher):
     )
     queue_squash = Param.Bool(True, "Squash queued prefetch on demand access")
     queue_filter = Param.Bool(True, "Don't queue redundant prefetches")
+    next_level_fills = Param.Bool(
+        False,
+        "Issue the prefetches the prefetcher marks for the next cache level "
+        "(calculatePrefetchByLevel): they pass through this cache without "
+        "allocating, under a requestor ID of their own. Needs a cache below "
+        "this one",
+    )
     cache_snoop = Param.Bool(
         False, "Snoop cache to eliminate redundant request"
     )
