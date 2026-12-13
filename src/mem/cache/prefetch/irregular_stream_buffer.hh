@@ -123,13 +123,26 @@ class IrregularStreamBuffer : public Queued
     uint64_t structuralAddressCounter;
 
     /**
-     * Add a mapping to the Structured-to-Physica mapping table
+     * Add a mapping to the Structured-to-Physical mapping table
      * @param structuralAddress structural address
      * @param is_secure whether this page is inside the secure memory area
      * @param physical_address corresponding physical address
      */
     void addStructuralToPhysicalEntry(Addr structuralAddress, bool is_secure,
                                       Addr physical_address);
+
+    /**
+     * Check whether a structural address slot in SP-AMC is free (unoccupied
+     * or already mapped to physical_address).
+     */
+    bool isSPMappingFree(Addr structural_address, bool is_secure,
+                         Addr physical_address) const;
+
+    /**
+     * Invalidate an SP-AMC slot if it currently maps to physical_address.
+     */
+    void invalidateSPMapping(Addr structural_address, bool is_secure,
+                             Addr physical_address);
 
     /**
      * Obtain the Physical-to-Structured mapping entry of the given physical
