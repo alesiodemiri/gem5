@@ -109,9 +109,12 @@ Base::Base(const BasePrefetcherParams &p)
       prefetchOnAccess(p.prefetch_on_access),
       prefetchOnPfHit(p.prefetch_on_pf_hit),
       useVirtualAddresses(p.use_virtual_addresses),
+      crossPages(p.cross_pages),
       prefetchStats(this), issuedPrefetches(0),
       usefulPrefetches(0), mmu(nullptr)
 {
+    fatal_if(crossPages && useVirtualAddresses,
+             "cross_pages cannot be enabled with use_virtual_addresses");
 }
 
 void
@@ -305,6 +308,8 @@ void
 Base::addMMU(BaseMMU *m)
 {
     fatal_if(mmu != nullptr, "Only one MMU can be registered");
+    fatal_if(crossPages,
+             "cross_pages cannot be enabled when an MMU is registered");
     mmu = m;
 }
 

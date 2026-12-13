@@ -221,7 +221,8 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
         // Block align prefetch address
         addr_prio.first = blockAddress(addr_prio.first);
 
-        if (!samePage(addr_prio.first, pfi.getAddr())) {
+        const bool same_page = samePage(addr_prio.first, pfi.getAddr());
+        if (!same_page) {
             statsQueued.pfSpanPage += 1;
 
             if (cache.hasBeenPrefetched(pkt->getAddr(), pkt->isSecure())) {
@@ -229,8 +230,18 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
             }
         }
 
-        bool can_cross_page = (mmu != nullptr);
-        if (can_cross_page || samePage(addr_prio.first, pfi.getAddr())) {
+        bool can_cross_page = (mmu != nullptr) || crossPages;
+        if (can_cross_page || same_page) {
+            // Drop cross-page physical prefetches that leave memory before
+            // they are counted or consume a throttle slot.
+            if (!same_page && !useVirtualAddresses && crossPages && system &&
+                (!system->isMemAddr(addr_prio.first) ||
+                 !system->isMemAddr(addr_prio.first + blkSize - 1))) {
+                DPRINTF(HWPrefetch,
+                        "Ignoring cross-page prefetch to non-memory PA %#x\n",
+                        addr_prio.first);
+                continue;
+            }
             PrefetchInfo new_pfi(pfi,addr_prio.first);
             statsQueued.pfIdentified++;
             DPRINTF(HWPrefetch, "Found a pf candidate addr: %#x, "
@@ -415,10 +426,12 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
      *   using VA: add the computed stride to the original PA
      *   using PA: no actions needed
      * if we are page crossing
-     *   using VA: Create a translaion request and enqueue the corresponding
+     *   using VA: Create a translation request and enqueue the corresponding
      *       deferred packet to the queue of pending translations
-     *   using PA: use the provided VA to obtain the target VA, then attempt to
-     *     translate the resulting address
+     *   using PA with crossPages: use the target PA directly without MMU
+     *       translation
+     *   using PA without crossPages: use the provided VA to obtain the target
+     *       VA, then attempt to translate the resulting address
      */
 
     Addr orig_addr = useVirtualAddresses ?
@@ -430,7 +443,8 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
     Addr target_paddr;
     bool has_target_pa = false;
     RequestPtr translation_req = nullptr;
-    if (samePage(orig_addr, new_pfi.getAddr())) {
+    const bool same_page = samePage(orig_addr, new_pfi.getAddr());
+    if (same_page || (!useVirtualAddresses && crossPages)) {
         if (useVirtualAddresses) {
             // if we trained with virtual addresses,
             // compute the target PA using the original PA and adding the
@@ -441,6 +455,14 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
             target_paddr = new_pfi.getAddr();
         }
         has_target_pa = true;
+        if (!same_page && system &&
+            (!system->isMemAddr(target_paddr) ||
+             !system->isMemAddr(blockAddress(target_paddr) + blkSize - 1))) {
+            DPRINTF(HWPrefetch,
+                    "Ignoring cross-page prefetch to non-memory PA %#x\n",
+                    target_paddr);
+            return;
+        }
     } else {
         // Page crossing reference
 

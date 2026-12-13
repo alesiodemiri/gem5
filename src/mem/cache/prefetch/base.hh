@@ -336,6 +336,9 @@ class Base : public ClockedObject
     /** Use Virtual Addresses for prefetching */
     const bool useVirtualAddresses;
 
+    /** Allow physical-address prefetches to cross page boundaries */
+    const bool crossPages;
+
     /**
      * Determine if this access should be observed
      * @param pkt The memory request causing the event

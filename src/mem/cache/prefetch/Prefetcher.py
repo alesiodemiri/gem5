@@ -88,6 +88,11 @@ class BasePrefetcher(ClockedObject):
     use_virtual_addresses = Param.Bool(
         False, "Use virtual addresses for prefetching"
     )
+    cross_pages = Param.Bool(
+        False,
+        "Allow physical-address prefetches to cross page boundaries "
+        "without an MMU",
+    )
     page_bytes = Param.MemorySize(
         "4KiB", "Size of pages for virtual addresses"
     )
