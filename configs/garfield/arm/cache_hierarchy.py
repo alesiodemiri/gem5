@@ -44,6 +44,7 @@ from m5.objects import (
     BOPPrefetcher,
     DCPTPrefetcher,
     FetchDirectedPrefetcher,
+    IrregularStreamBufferPrefetcher,
     L2XBar,
     MultiPrefetcher,
     PythiaPrefetcher,
@@ -54,9 +55,11 @@ from m5.objects import (
     SlimAMPMPrefetcher,
     SmsPrefetcher,
     StridePrefetcher,
+    StridePrefetcherHashedSetAssociative,
     TaggedPrefetcher,
 )
 from m5.params import NULL
+from m5.proxy import Parent
 
 from gem5.components.boards.abstract_board import AbstractBoard
 from gem5.components.cachehierarchies.classic.caches.mmu_cache import (
@@ -68,10 +71,47 @@ from gem5.components.cachehierarchies.classic.private_l1_private_l2_cache_hierar
 
 from . import neoverse_v2
 
+
+def _make_isb_prefetcher():
+    return IrregularStreamBufferPrefetcher(
+        on_inst=False,
+        cache_snoop=True,
+        cross_pages=True,
+    )
+
+
+def _make_isb_large_prefetcher():
+    return IrregularStreamBufferPrefetcher(
+        on_inst=False,
+        cache_snoop=True,
+        cross_pages=True,
+        chunk_size=64,
+        prefetch_candidates_per_entry=16,
+        training_unit_entries="512",
+        training_unit_assoc=16,
+        training_unit_indexing_policy=StridePrefetcherHashedSetAssociative(
+            entry_size=1,
+            assoc=Parent.training_unit_assoc,
+            size=Parent.training_unit_entries,
+        ),
+        address_map_cache_entries="8192",
+        address_map_cache_assoc=16,
+        ps_address_map_cache_indexing_policy=(
+            StridePrefetcherHashedSetAssociative(
+                entry_size=1,
+                assoc=Parent.address_map_cache_assoc,
+                size=Parent.address_map_cache_entries,
+            )
+        ),
+    )
+
+
 L2_PREFETCHER_FACTORIES = {
     "ampm": AMPMPrefetcher,
     "bop": BOPPrefetcher,
     "dcpt": DCPTPrefetcher,
+    "isb": _make_isb_prefetcher,
+    "isb-large": _make_isb_large_prefetcher,
     "pythia": PythiaPrefetcher,
     "sbooe": SBOOEPrefetcher,
     "slimampm": SlimAMPMPrefetcher,
