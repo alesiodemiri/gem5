@@ -203,6 +203,22 @@ class Queued : public Base
     virtual void calculatePrefetch(const PrefetchInfo &pfi,
                                    std::vector<AddrPriority> &addresses,
                                    const CacheAccessor &cache) = 0;
+
+    /**
+     * Cycles a prefetch waits before it may issue, on top of the
+     * prefetcher's latency: for instance to read the prefetcher's own
+     * metadata. Asked when a prefetch whose physical address is known is
+     * queued, right after calculatePrefetch; prefetches that wait for a
+     * translation do not get it. None by default.
+     *
+     * @param pf_addr The address of the prefetch.
+     */
+    virtual Cycles
+    issueDelay(Addr pf_addr) const
+    {
+        return Cycles(0);
+    }
+
     PacketPtr getPacket() override;
 
     Tick nextPrefetchReadyTime() const override

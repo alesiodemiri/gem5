@@ -500,7 +500,9 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
     /* Create the packet and find the spot to insert it */
     DeferredPacket dpp(this, new_pfi, 0, priority, cache);
     if (has_target_pa) {
-        Tick pf_time = curTick() + clockPeriod() * latency;
+        Tick pf_time =
+            curTick() +
+            clockPeriod() * (latency + issueDelay(new_pfi.getAddr()));
         dpp.createPkt(target_paddr, blkSize, requestorId, tagPrefetch,
                       pf_time);
         DPRINTF(HWPrefetch, "Prefetch queued. "
