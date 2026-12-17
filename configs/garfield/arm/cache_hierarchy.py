@@ -34,9 +34,9 @@ Prefetching is controlled by the constructor flags
 (enable_fdp / enable_l1d_prefetch / enable_l2_prefetch / l2_prefetchers).
 """
 
+from collections.abc import Sequence
 from typing import (
     Optional,
-    Sequence,
 )
 
 from m5.objects import (
@@ -57,6 +57,7 @@ from m5.objects import (
     StridePrefetcher,
     StridePrefetcherHashedSetAssociative,
     TaggedPrefetcher,
+    TriangelPrefetcher,
 )
 from m5.params import NULL
 from m5.proxy import Parent
@@ -121,6 +122,7 @@ L2_PREFETCHER_FACTORIES = {
     "sppv2": SignaturePathPrefetcherV2,
     "stride": StridePrefetcher,
     "tagged": TaggedPrefetcher,
+    "triangel": TriangelPrefetcher,
 }
 
 L2_PREFETCHERS = tuple(L2_PREFETCHER_FACTORIES.keys())
@@ -148,7 +150,7 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         enable_fdp: bool = True,
         enable_l1d_prefetch: bool = True,
         enable_l2_prefetch: bool = True,
-        l2_prefetchers: Optional[Sequence[str]] = None,
+        l2_prefetchers: Sequence[str] | None = None,
     ) -> None:
         # Sizes here are unused (incorporate_cache builds the real caches
         # from the neoverse_v2 classes); passed for documentation only.
