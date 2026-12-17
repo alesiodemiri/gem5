@@ -459,6 +459,164 @@ class SignaturePathPPFPrefetcher(QueuedPrefetcher):
     )
 
 
+class TriangelHistoryIndexing(TaggedSetAssociative):
+    type = "TriangelHistoryIndexing"
+    cxx_class = "gem5::prefetch::TriangelHistoryIndexing"
+    cxx_header = "mem/cache/prefetch/triangel.hh"
+
+
+class TriangelPrefetcher(QueuedPrefetcher):
+    # Paper: Ainsworth and Mukhanov, Triangel: A High-Performance,
+    # Accurate, Timely On-Chip Temporal Prefetcher, ISCA 2024. Defaults:
+    # the artifact (SamAinsworth/gem5-triangel, commit bd4a8fe), with the
+    # history table at its largest size, 1 MiB.
+    type = "TriangelPrefetcher"
+    cxx_class = "gem5::prefetch::Triangel"
+    cxx_header = "mem/cache/prefetch/triangel.hh"
+
+    # Train on misses and on hits to prefetched blocks. The targets are
+    # physical addresses learnt from earlier misses, on any page.
+    on_inst = False
+    on_write = False
+    on_miss = True
+    prefetch_on_access = False
+    prefetch_on_pf_hit = True
+    cross_pages = True
+
+    metadata_latency = Param.Cycles(
+        25,
+        "Cycles to read the history table, per read of a prefetch chain "
+        "(5 more than the last-level cache's latency in the Triangel "
+        "paper, where the table is held in that cache)",
+    )
+    degree = Param.Unsigned(
+        4, "Most blocks prefetched per access with high pattern confidence"
+    )
+    should_lookahead = Param.Bool(
+        True, "Store pairs two blocks apart for very regular PCs"
+    )
+    use_second_chance = Param.Bool(
+        True, "Give an expected successor a second chance to come"
+    )
+    second_chance_set_by_access = Param.Bool(
+        False,
+        "Place a second-chance entry in the set of the block just accessed, "
+        "as the artifact did, instead of the set of the successor it is "
+        "tagged with; a later lookup then rarely finds it",
+    )
+    timed_second_chance = Param.Bool(
+        True, "A second chance lasts 512 accesses"
+    )
+    use_reuse = Param.Bool(True, "Require reuse confidence")
+    use_pattern = Param.Bool(True, "Require pattern confidence")
+    use_high_pattern = Param.Bool(
+        True, "Prefetch deeper only with high pattern confidence"
+    )
+    use_reuse_buffer = Param.Bool(True, "Use the metadata reuse buffer")
+    perf_bias = Param.Bool(
+        False,
+        "Favour performance over metadata traffic: milder pattern penalties",
+    )
+
+    history_entries = Param.Unsigned(
+        196608,
+        "Entries of the history table: 12 per 64-byte line, 1 MiB in all",
+    )
+    history_line_entries = Param.Unsigned(
+        12, "History entries per 64-byte line"
+    )
+    history_ways = Param.Unsigned(
+        8,
+        "Ways of a group of history table sets: in the artifact, the ways "
+        "of the last-level cache the table takes at its largest. Sets the "
+        "indexing",
+    )
+    history_table_assoc = Param.Unsigned(
+        16,
+        "Associativity of the history table: history_line_entries rounded "
+        "up to a power of two",
+    )
+    history_table_entries = Param.MemorySize(
+        "262144",
+        "Entries of the history table, rounded as history_table_assoc is",
+    )
+    history_indexing_policy = Param.TaggedIndexingPolicy(
+        TriangelHistoryIndexing(
+            entry_size=1,
+            assoc=Parent.history_table_assoc,
+            size=Parent.history_table_entries,
+        ),
+        "Indexing policy of the history table",
+    )
+    history_replacement_policy = Param.BaseReplacementPolicy(
+        RRIPRP(), "Replacement policy of the history table"
+    )
+
+    training_unit_assoc = Param.Unsigned(
+        16, "Associativity of the training unit"
+    )
+    training_unit_entries = Param.MemorySize(
+        "512", "Entries of the training unit (one per PC)"
+    )
+    training_unit_indexing_policy = Param.TaggedIndexingPolicy(
+        TaggedSetAssociative(
+            entry_size=1,
+            assoc=Parent.training_unit_assoc,
+            size=Parent.training_unit_entries,
+        ),
+        "Indexing policy of the training unit",
+    )
+    training_unit_replacement_policy = Param.BaseReplacementPolicy(
+        LRURP(), "Replacement policy of the training unit"
+    )
+
+    sample_assoc = Param.Unsigned(2, "Associativity of the history sampler")
+    sample_entries = Param.MemorySize("512", "Entries of the history sampler")
+    sample_indexing_policy = Param.TaggedIndexingPolicy(
+        TaggedSetAssociative(
+            entry_size=1, assoc=Parent.sample_assoc, size=Parent.sample_entries
+        ),
+        "Indexing policy of the history sampler",
+    )
+    sample_replacement_policy = Param.BaseReplacementPolicy(
+        LRURP(), "Replacement policy of the history sampler"
+    )
+    second_chance_assoc = Param.Unsigned(
+        2, "Associativity of the second-chance sampler"
+    )
+    second_chance_entries = Param.MemorySize(
+        "64", "Entries of the second-chance sampler"
+    )
+    second_chance_indexing_policy = Param.TaggedIndexingPolicy(
+        TaggedSetAssociative(
+            entry_size=1,
+            assoc=Parent.second_chance_assoc,
+            size=Parent.second_chance_entries,
+        ),
+        "Indexing policy of the second-chance sampler",
+    )
+    second_chance_replacement_policy = Param.BaseReplacementPolicy(
+        FIFORP(), "Replacement policy of the second-chance sampler"
+    )
+    reuse_buffer_assoc = Param.Unsigned(
+        2, "Associativity of the metadata reuse buffer"
+    )
+    reuse_buffer_entries = Param.MemorySize(
+        "256", "Entries of the metadata reuse buffer"
+    )
+    reuse_buffer_indexing_policy = Param.TaggedIndexingPolicy(
+        TaggedSetAssociative(
+            entry_size=1,
+            assoc=Parent.reuse_buffer_assoc,
+            size=Parent.reuse_buffer_entries,
+        ),
+        "Indexing policy of the metadata reuse buffer",
+    )
+    reuse_buffer_replacement_policy = Param.BaseReplacementPolicy(
+        FIFORP(), "Replacement policy of the metadata reuse buffer"
+    )
+
+
 class AccessMapPatternMatching(ClockedObject):
     type = "AccessMapPatternMatching"
     cxx_class = "gem5::prefetch::AccessMapPatternMatching"

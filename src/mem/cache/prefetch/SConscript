@@ -38,7 +38,8 @@ SimObject('Prefetcher.py', sim_objects=[
     'DeltaCorrelatingPredictionTables', 'DCPTPrefetcher',
     'IrregularStreamBufferPrefetcher', 'SlimAMPMPrefetcher',
     'BOPPrefetcher', 'SBOOEPrefetcher', 'STeMSPrefetcher', 'PIFPrefetcher',
-    'FetchDirectedPrefetcher', 'PythiaPrefetcher'
+    'FetchDirectedPrefetcher', 'PythiaPrefetcher',
+    'TriangelHistoryIndexing', 'TriangelPrefetcher'
     ])
 
 Source('access_map_pattern_matching.cc')
@@ -73,6 +74,7 @@ Source('slim_ampm.cc')
 Source('spatio_temporal_memory_streaming.cc')
 Source('stride.cc')
 Source('tagged.cc')
+Source('triangel.cc')
 Source('fdp.cc')
 
 GTest('pythia_learning_engine.test', 'pythia_learning_engine.test.cc',
